@@ -13,7 +13,7 @@ on:
           - chopin
           - ares
       mode:
-        description: 'Kernel mode (stock without root, BakaSU only, or BakaSU with SUSFS)'
+        description: 'Kernel mode (stock, BakaSU, BakaSU+SUSFS, SukiSU Nova, SukiSU Nova+SUSFS)'
         type: choice
         required: true
         default: stock
@@ -21,12 +21,18 @@ on:
           - stock
           - bakasu
           - susfs
+          - sukisu
+          - sukisu-susfs
       droidspaces:
         description: Enable Droidspaces-OSS kernel support
         type: boolean
         default: false
       bakasu_ref:
         description: 'Optional BakaSU branch, tag, or SHA (defaults to main)'
+        type: string
+        required: false
+      sukisu_ref:
+        description: 'Optional SukiSU Nova branch, tag, or SHA (defaults to builtin-new)'
         type: string
         required: false
 
@@ -45,7 +51,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential flex libelf-dev libssl-dev
+          sudo apt-get install -y bc bison build-essential flex libelf-dev libssl-dev python3
 
       - name: Install Android toolchains
         shell: bash
@@ -85,6 +91,7 @@ jobs:
           MODE: ${{ inputs.mode }}
           DROIDSPACES: ${{ inputs.droidspaces }}
           BAKASU_REF: ${{ inputs.bakasu_ref }}
+          SUKISU_REF: ${{ inputs.sukisu_ref }}
         run: |
           bash scripts/build-chopin-family.sh "$DEVICE" "$MODE" "$RUNNER_TEMP/kernel-out" 2>&1 |
             tee "$RUNNER_TEMP/kernel-build.log"

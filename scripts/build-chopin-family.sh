@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if [[ $# != 3 ]]; then
-    printf 'Usage: %s {chopin|ares} {stock|bakasu|susfs} OUTPUT_DIR\n' "$0" >&2
+    printf 'Usage: %s {chopin|ares} {stock|bakasu|susfs|sukisu|sukisu-susfs} OUTPUT_DIR\n' "$0" >&2
     exit 2
 fi
 
@@ -21,22 +21,35 @@ case "$device" in
     *) printf 'Unsupported device: %s\n' "$device" >&2; exit 2 ;;
 esac
 case "$mode" in
-    stock|bakasu|susfs) ;;
+    stock|bakasu|susfs|sukisu|sukisu-susfs) ;;
     *) printf 'Unsupported build mode: %s\n' "$mode" >&2; exit 2 ;;
 esac
 
 cd "$(dirname "$0")/.."
-# Opt-in builds share the BakaSU checkout under .bakasu.
 exec 9> .build.lock
 flock 9
 
 unset KBUILD_KSU
+ksu_impl=none
 bakasu_commit=none
-if [[ "$mode" != stock ]]; then
-    sh scripts/prepare-bakasu.sh
-    export KBUILD_KSU=1
-    bakasu_commit=$(git -C drivers/kernelsu rev-parse HEAD)
-fi
+sukisu_commit=none
+
+case "$mode" in
+    bakasu|susfs)
+        ksu_impl=bakasu
+        sh scripts/prepare-bakasu.sh
+        ln -sfn ../.bakasu/KernelSU/kernel drivers/kernelsu
+        export KBUILD_KSU=1
+        bakasu_commit=$(git -C drivers/kernelsu rev-parse HEAD)
+        ;;
+    sukisu|sukisu-susfs)
+        ksu_impl=sukisu
+        sh scripts/prepare-sukisu.sh
+        ln -sfn ../.sukisu/KernelSU/kernel drivers/kernelsu
+        export KBUILD_KSU=1
+        sukisu_commit=$(git -C drivers/kernelsu rev-parse HEAD)
+        ;;
+esac
 
 mkdir -p "$output"
 kmake=(make O="$output" ARCH=arm64 CC=clang LD=ld.lld
@@ -51,11 +64,13 @@ fi
 
 if [[ "$mode" == stock ]]; then
     if grep -Eq '^CONFIG_KSU(_[A-Z0-9_]+)?=[ym]$' "$output/.config"; then
-        printf 'Stock config unexpectedly enables BakaSU\n' >&2
+        printf 'Stock config unexpectedly enables KSU\n' >&2
         exit 1
     fi
-else
+elif [[ "$ksu_impl" == bakasu ]]; then
     bash scripts/configure-bakasu.sh "$output/.config" "$mode" "${kmake[@]}"
+else
+    bash scripts/configure-sukisu.sh "$output/.config" "$mode" "${kmake[@]}"
 fi
 
 if [[ "$droidspaces" == true ]]; then
@@ -72,5 +87,5 @@ jobs=${BUILD_JOBS:-$(nproc)}
 "${kmake[@]}" -j"$jobs" security/selinux/ init/
 "${kmake[@]}" -j"$jobs" Image.gz-dtb
 test -s "$output/arch/arm64/boot/Image.gz-dtb"
-printf 'device=%s\nmode=%s\nkernel_commit=%s\nbakasu_commit=%s\ndroidspaces=%s\n' \
-    "$device" "$mode" "$(git rev-parse HEAD)" "$bakasu_commit" "$droidspaces" > "$output/build-info.txt"
+printf 'device=%s\nmode=%s\nkernel_commit=%s\nbakasu_commit=%s\nsukisu_commit=%s\ndroidspaces=%s\n' \
+    "$device" "$mode" "$(git rev-parse HEAD)" "$bakasu_commit" "$sukisu_commit" "$droidspaces" > "$output/build-info.txt"
